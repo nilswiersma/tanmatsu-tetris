@@ -112,9 +112,10 @@ const int8_t piece_data[] = {
 // Tetris state
 uint8_t field[FIELD_HEIGHT][FIELD_WIDTH];
 int piece_type, piece_rot, piece_x, piece_y;
-int score, level, game_over, level_lines_cleared, level_step_time;
-int key_pressed_right, key_pressed_left, key_pressed_down, time_last_move;
+int score, level, game_over, level_lines_cleared, level_step_time_ms;
+// int key_pressed_right, key_pressed_left, key_pressed_down, time_last_move;
 
+TickType_t last_tetris_iterate = 0;
 
 void blit(void) {
     bsp_display_blit(0, 0, display_h_res, display_v_res, pax_buf_get_pixels(&fb));
@@ -131,8 +132,8 @@ void tetris_level_up() {
     level++;
     level_lines_cleared = 0;
 
-    if (level_step_time > MIN_STEP_TIME) {
-        level_step_time -= 200;
+    if (level_step_time_ms > MIN_STEP_TIME) {
+        level_step_time_ms -= 200;
     }
 }
 
@@ -143,7 +144,8 @@ void tetris_init() {
     level = 1;
     game_over = 0;
     level_lines_cleared = 0;
-    level_step_time = BASE_STEP_TIME;
+    level_step_time_ms = BASE_STEP_TIME;
+    last_tetris_iterate = xTaskGetTickCount();
 
     // Reset field
     for (int x = 0; x < FIELD_WIDTH; ++x) {
@@ -190,7 +192,6 @@ void tetris_move_left() {
     }
 }
 
-
 void tetris_move_right() {
     piece_x++;
     int col = tetris_is_collision();
@@ -199,8 +200,7 @@ void tetris_move_right() {
     }
 }
 
-
-
+// TODO len4 can trigger game over when rotating at top
 void tetris_rotate_piece() {
     piece_rot++;
 
@@ -228,8 +228,6 @@ void tetris_rotate_piece() {
         }
     }
 }
-
-
 
 void tetris_check_for_filled_lines() {
     int lines_cleared = 0;
@@ -268,8 +266,6 @@ void tetris_check_for_filled_lines() {
         tetris_level_up();
     }
 }
-
-
 
 void tetris_lower_piece() {
     piece_y += 1;
@@ -317,33 +313,16 @@ void tetris_lower_piece() {
 
 }
 
-
 void tetris_draw_square(int x, int y, int state, int type) {
     if (x < 0 || y < 0 || x >= FIELD_WIDTH || y >= FIELD_HEIGHT) {
         // skip
         return;
     }
-    // SDL_FRect r;
-    // r.x = FIELD_OFF_X + BLOCK_SIZE * x;
-    // r.y = FIELD_OFF_Y + BLOCK_SIZE * y;
-    // r.w = BLOCK_SIZE;
-    // r.h = BLOCK_SIZE;
 
     if (state) {
-    //     // filled, fancy square
-    //     SDL_SetRenderDrawColor(renderer, piece_colors[type*3+0], piece_colors[type*3+1], piece_colors[type*3+2], SDL_ALPHA_OPAQUE);
-    //     SDL_RenderFillRect(renderer, &r);
-    //     SDL_SetRenderDrawColor(renderer, piece_colors[type*3+0]/2, piece_colors[type*3+1]/2, piece_colors[type*3+2]/2, SDL_ALPHA_OPAQUE);
-    //     // r.x += 1;
-    //     // r.y += 1;
-    //     // r.w -= 1;
-    //     // r.h -= 1;
-    //     SDL_RenderRect(renderer, &r);
-        pax_draw_rect(&fb, WHITE, FIELD_OFF_X + BLOCK_SIZE * x, FIELD_OFF_Y + BLOCK_SIZE * y, BLOCK_SIZE, BLOCK_SIZE);
+        pax_draw_rect(&fb, pax_col_rgb(piece_colors[type*3+0], piece_colors[type*3+1], piece_colors[type*3+2]), FIELD_OFF_X + BLOCK_SIZE * x, FIELD_OFF_Y + BLOCK_SIZE * y, BLOCK_SIZE, BLOCK_SIZE);
+        pax_outline_rect(&fb, BLACK, FIELD_OFF_X + BLOCK_SIZE * x, FIELD_OFF_Y + BLOCK_SIZE * y, BLOCK_SIZE, BLOCK_SIZE);
     } else {
-        // Not filled, just black
-        // SDL_SetRenderDrawColor(renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
-        // SDL_RenderFillRect(renderer, &r);
         pax_draw_rect(&fb, BLACK, FIELD_OFF_X + BLOCK_SIZE * x, FIELD_OFF_Y + BLOCK_SIZE * y, BLOCK_SIZE, BLOCK_SIZE);
     }
 
@@ -352,7 +331,6 @@ void tetris_draw_square(int x, int y, int state, int type) {
 void tetris_draw_field() {
     for (int x = 0; x < FIELD_WIDTH; ++x) {
         for (int y = 0; y < FIELD_HEIGHT; ++y) {
-
             tetris_draw_square(x, y, field[y][x] != 255, field[y][x]);
         }
     }
@@ -372,18 +350,6 @@ void tetris_draw_current_piece() {
 
 void tetris_draw_field_outlines() {
     // vertical
-    // for (int x = 0; x < FIELD_WIDTH; ++x) {
-    //     SDL_RenderDrawLine(x, y, x, y);
-    
-    // }
-    // for (int y = 0; y < FIELD_HEIGHT; ++y) {
-
-    // }
-
-    // SDL_SetRenderDrawColor(renderer, 128, 128, 128, SDL_ALPHA_OPAQUE);
-    
-    // Veritcal
-    // SDL_RenderLine(renderer,
     pax_draw_line(&fb, RED,
         FIELD_OFF_X,
         FIELD_OFF_Y,
@@ -391,7 +357,6 @@ void tetris_draw_field_outlines() {
         FIELD_OFF_Y + FIELD_HEIGHT * BLOCK_SIZE
     );
 
-    // SDL_RenderLine(renderer,
     pax_draw_line(&fb, RED,
         FIELD_OFF_X + FIELD_WIDTH * BLOCK_SIZE,
         FIELD_OFF_Y,
@@ -400,7 +365,6 @@ void tetris_draw_field_outlines() {
     );
 
     // Horizontal
-    // SDL_RenderLine(renderer,
     pax_draw_line(&fb, RED,
         FIELD_OFF_X,
         FIELD_OFF_Y,
@@ -408,7 +372,6 @@ void tetris_draw_field_outlines() {
         FIELD_OFF_Y
     );
     
-    // SDL_RenderLine(renderer,
     pax_draw_line(&fb, RED,
         FIELD_OFF_X,
         FIELD_OFF_Y + FIELD_HEIGHT * BLOCK_SIZE,
@@ -417,117 +380,76 @@ void tetris_draw_field_outlines() {
     );
 }
 
-
-// Draw / game loop
-int tetris_iterate(void) {
-    TickType_t now = xTaskGetTickCount();
+// (re)draw the field
+int tetris_redraw(void) {
 
     // Black bg
-    // SDL_SetRenderDrawColor(renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
     pax_background(&fb, BLACK);
-    // blit();
-
-    // SDL_RenderClear(renderer);
-
 
     char score_str[256];
     sprintf(score_str, "Score: %d", score);
     char level_str[256];
     sprintf(level_str, "Level: %d", level);
-    // char time_str[256];
-    // sprintf(level_str, "Timestamp: %llu", time(NULL));
 
     if (game_over) {
-        // SDL_SetRenderDrawColor(renderer, 255, 255, 255, SDL_ALPHA_OPAQUE);
-        // SDL_RenderDebugText(renderer, display_h_res / 2 - 50, display_v_res / 2, "GAME OVER");
-        // SDL_RenderDebugText(renderer, display_h_res / 2 - 50, display_v_res / 2 + 20, score_str);
-        // SDL_RenderDebugText(renderer, display_h_res / 2 - 50, display_v_res / 2 + 40, level_str);
-        // SDL_RenderDebugText(renderer, display_h_res / 2 - 120, display_v_res / 2 + 60, "(press enter to try again)");
         pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 0, "GAME OVER");
         pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 1, score_str);
         pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 2, level_str);
-        pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 3, "(press enter to try again)");
-        // pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 4, time_str);
+        // pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, display_h_res / 2 - 50, display_v_res / 4 + 20 * 3, "(press enter to try again)");
     } else {
-            // Move piece
-            int repeat = now - time_last_move >= pdMS_TO_TICKS(KEY_REPEAT_TIME);
-            int initial_repeat = now - time_last_move >= pdMS_TO_TICKS(KEY_REPEAT_INITIAL_TIME);
-
-            if ((key_pressed_right == 2 && initial_repeat) || (key_pressed_right == 1 && repeat)) {
-                key_pressed_right = 1;
-                tetris_move_right();
-                time_last_move = now;
-            }
-            if ((key_pressed_left == 2 && initial_repeat) || (key_pressed_left == 1 && repeat)) {
-                key_pressed_left = 1;
-                tetris_move_left();
-                time_last_move = now;
-            }
-            if ((key_pressed_down == 2 && initial_repeat) || (key_pressed_down == 1 && repeat)) {
-                key_pressed_down = 1;
-                tetris_lower_piece();
-                time_last_move = now;
-            }
-
-            // update
-            if ((now - time_last) >= level_step_time) {
-                tetris_lower_piece();
-                time_last = now;
-            }
-
             // draw game components
             tetris_draw_field();
             tetris_draw_current_piece();
             tetris_draw_field_outlines();
         
             // score
-            // SDL_SetRenderDrawColor(renderer, 255, 255, 255, SDL_ALPHA_OPAQUE);
             pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, FIELD_OFF_X + BLOCK_SIZE * FIELD_WIDTH + BLOCK_SIZE, FIELD_OFF_Y, score_str);
             pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, FIELD_OFF_X + BLOCK_SIZE * FIELD_WIDTH + BLOCK_SIZE, FIELD_OFF_Y + 20, level_str);
     }
     
-    // SDL_RenderPresent(renderer); // swap
     blit();
     return 0;
 }
 
 int tetris_move(bsp_input_navigation_key_t key) {
-    // SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
-    key_pressed_left = 0;
-    key_pressed_right = 0;
-    key_pressed_down = 0;
     switch (key) {
-        // case SDL_EVENT_QUIT: return SDL_APP_SUCCESS;
-        // case SDL_EVENT_KEY_DOWN:
-        //    switch (event->key.scancode) {
-                case BSP_INPUT_NAVIGATION_KEY_UP:
-                    tetris_rotate_piece();
-                    break;
-                case BSP_INPUT_NAVIGATION_KEY_DOWN:
-                    time_last_move = time(NULL);
-                    key_pressed_down = 2;
-                    tetris_lower_piece();
-                    break;
-                case BSP_INPUT_NAVIGATION_KEY_RIGHT:
-                    time_last_move = time(NULL);
-                    key_pressed_right = 2;
-                    tetris_move_right();
-                    break;
-                case BSP_INPUT_NAVIGATION_KEY_LEFT:
-                    time_last_move = time(NULL);
-                    key_pressed_left = 2;
-                    tetris_move_left();
-                    break;
-                default:
-                    break;
-                // case SDL_SCANCODE_RETURN:
-                //     if (game_over) {
-                //         tetris_init();
-                //     }
-                //     break;
-            }
-        // default: break;
+        case BSP_INPUT_NAVIGATION_KEY_UP:
+            tetris_rotate_piece();
+            break;
+        case BSP_INPUT_NAVIGATION_KEY_DOWN:
+            // time_last_move = time(NULL);
+            // key_pressed_down = 2;
+            tetris_lower_piece();
+            break;
+        case BSP_INPUT_NAVIGATION_KEY_RIGHT:
+            // time_last_move = time(NULL);
+            // key_pressed_right = 2;
+            tetris_move_right();
+            break;
+        case BSP_INPUT_NAVIGATION_KEY_LEFT:
+            // time_last_move = time(NULL);
+            // key_pressed_left = 2;
+            tetris_move_left();
+            break;
+        default:
+            break;
+    }
     return 0;
+}
+
+// move one line down
+int tetris_check_iterate(void) {
+    TickType_t now = xTaskGetTickCount();
+
+    // int repeat = now - time_last_move >= pdMS_TO_TICKS(KEY_REPEAT_TIME);
+    // int initial_repeat = now - time_last_move >= pdMS_TO_TICKS(KEY_REPEAT_INITIAL_TIME);
+
+    if ((now - last_tetris_iterate) >= pdMS_TO_TICKS(level_step_time_ms)) {
+        tetris_lower_piece();
+        last_tetris_iterate = now;
+        return 0;
+    }
+    return -1;
 }
 
 
@@ -595,51 +517,10 @@ void app_main(void) {
     // Get input event queue from BSP
     ESP_ERROR_CHECK(bsp_input_get_queue(&input_event_queue));
 
-    // Start WiFi stack (if your app does not require WiFi or BLE you can remove this section)
-    pax_background(&fb, WHITE);
-    // pax_draw_text(&fb, BLACK, pax_font_sky_mono, 16, 0, 0, "Connecting to radio...");
-    // blit();
-
-    // if (wifi_remote_initialize() == ESP_OK) {
-
-    //     pax_background(&fb, WHITE);
-    //     pax_draw_text(&fb, BLACK, pax_font_sky_mono, 16, 0, 0, "Starting WiFi stack...");
-    //     blit();
-    //     wifi_connection_init_stack();  // Start the Espressif WiFi stack
-
-    //     pax_background(&fb, WHITE);
-    //     pax_draw_text(&fb, BLACK, pax_font_sky_mono, 16, 0, 0, "Connecting to WiFi network...");
-    //     blit();
-
-    //     if (wifi_connect_try_all() == ESP_OK) {
-    //         pax_background(&fb, WHITE);
-    //         pax_draw_text(&fb, BLACK, pax_font_sky_mono, 16, 0, 0, "Succesfully connected to WiFi network");
-    //         blit();
-    //     } else {
-    //         pax_background(&fb, RED);
-    //         pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, 0, 0, "Failed to connect to WiFi network");
-    //         blit();
-    //     }
-    // } else {
-    //     bsp_power_set_radio_state(BSP_POWER_RADIO_STATE_OFF);
-    //     ESP_LOGE(TAG, "WiFi radio not responding, WiFi not available");
-    //     pax_background(&fb, RED);
-    //     pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, 0, 0, "WiFi unavailable");
-    //     blit();
-    // }
-
-    vTaskDelay(pdMS_TO_TICKS(500));
-
-    // Main section of the app
-
-    // This example shows how to read from the BSP event queue to read input events
-
-    // If you want to run something at an interval in this same main thread you can replace portMAX_DELAY with an amount
-    // of ticks to wait, for example pdMS_TO_TICKS(1000)
-
     pax_background(&fb, WHITE);
     pax_draw_text(&fb, BLACK, pax_font_sky_mono, 16, 0, 0, "Welcome to tetris!");
     blit();
+    vTaskDelay(pdMS_TO_TICKS(500));
 
     tetris_init();
 
@@ -647,11 +528,19 @@ void app_main(void) {
 
     while (1) {
         bsp_input_event_t event;
-        tetris_iterate();
 
-        // TODO: debounce
-        vTaskDelay(pdMS_TO_TICKS(100));
-        if (xQueueReceive(input_event_queue, &event, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        // drop messages if buttons are being spammed
+        while (uxQueueMessagesWaiting(input_event_queue) > 3) {
+            ESP_LOGI(TAG, "Queue waiting: %d, dropping down to 3!", uxQueueMessagesWaiting(input_event_queue));
+            if (xQueueReceive(input_event_queue, &event, portMAX_DELAY) != pdTRUE) {
+                break;
+            }
+        }
+
+        tetris_check_iterate();
+        tetris_redraw();
+
+        if (xQueueReceive(input_event_queue, &event, pdMS_TO_TICKS(5)) == pdTRUE) {
             switch (event.type) {
                 case INPUT_EVENT_TYPE_NAVIGATION: {
                     ESP_LOGI(TAG, "Navigation event %0" PRIX32 ": %s", (uint32_t)event.args_navigation.key,
@@ -676,9 +565,9 @@ void app_main(void) {
                         )
                     ) {
                         tetris_move(event.args_navigation.key);
+                        tetris_redraw();
                     }
                     
-                    blit();
                     break;
                 }
                 
